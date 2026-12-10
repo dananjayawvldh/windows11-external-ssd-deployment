@@ -2,9 +2,9 @@
 
 **System administration · Windows PE · CLI image deployment · UEFI/GPT**
 
-A practical case study of deploying Windows 11 Pro onto a USB-connected SSD from Kali Linux and Windows PE, using Ventoy, DiskPart, DISM and BCDBoot instead of the conventional graphical installer.
+A reusable, hardware-independent guide and practical case study for deploying Windows 11 Pro onto a USB-connected SSD from Kali Linux and Windows PE, using Ventoy, DiskPart, DISM and BCDBoot instead of the conventional graphical installer.
 
-**Project status:** Windows image application and external EFI boot-file creation succeeded. First Windows boot, independent internal Kali boot and sustained external SSD reliability are not yet verified in the recorded evidence.
+**Project status:** Image deployment, EFI boot-file creation, external Windows first boot and independent internal Kali boot succeeded in the reference lab (both boots confirmed by the project author). Long-term external SSD reliability remains unverified.
 
 > **Safety:** Disk cleaning and formatting erase the selected drive. Identify devices by model, bus, size and partition layout, not just disk numbers. Back up important files. Do not run this guide as an unattended script. Windows 11 booting from USB is an unofficial Windows To Go-style experiment, not a supported Windows To Go installation.
 
@@ -17,33 +17,40 @@ A practical case study of deploying Windows 11 Pro onto a USB-connected SSD from
 - Avoid modifying the existing internal Kali Linux installation.
 - Document real-world errors and their resolutions.
 
-## Environment
+## Hardware and software requirements
 
-| Component | Configuration |
+This guide is written for users of different laptop and desktop brands, not a particular model or storage capacity. The workflow targets compatible x64 UEFI PCs with USB boot support; it is not a guarantee of compatibility with every device.
+
+| Component | General requirement |
 |---|---|
-| Computer | Huawei laptop, x64 UEFI |
-| Internal drive | WD PC SN740 512 GB NVMe, GPT, Kali Linux |
-| Internal layout | 976 MiB EFI, 460.3 GiB EXT4 root, 15.7 GiB swap |
-| External drive | HS-SSD-E100 512 GB SATA SSD over USB |
-| Installer | 16 GB USB flash drive (14.6 GiB usable) |
-| Media tool | Ventoy 1.1.19 (case-study version) |
-| Deployment tools | WinPE CMD, DiskPart, DISM, BCDBoot |
-| Target OS | Windows 11 Pro |
+| Computer | Windows 11-compatible x64 laptop or desktop (Intel or AMD supported processor) |
+| CPU and memory | Compatible 64-bit CPU, at least 2 cores at 1 GHz, 4 GB RAM minimum; 8–16 GB recommended |
+| Firmware | UEFI, Secure Boot capable, TPM 2.0; firmware must permit external USB boot |
+| Graphics | DirectX 12 compatible with WDDM 2.0 driver |
+| Existing system | Linux on a separate internal drive; Kali, Ubuntu, Debian, Fedora or other distributions with equivalent tools |
+| Target drive | Reliable external USB SATA or NVMe SSD; enough capacity for EFI/MSR and at least 64 GB Windows storage; 128 GB or more recommended |
+| Installer media | USB flash drive large enough for the selected ISO and Ventoy (16 GB or more recommended) |
+| USB interface | USB 3.x recommended; compatible enclosure, cable and storage controller |
+| Software | Official Windows 11 x64 ISO, valid license, Ventoy Linux release, WinPE CMD, DiskPart, DISM, BCDBoot |
 
-The original **external** Kali installation was not preserved: its attempted filesystem shrink failed with an I/O error, and the drive was subsequently reformatted at the operator's request. The final design allocates the external SSD to Windows. The **internal** Kali installation was not targeted by destructive commands.
+See [Microsoft's system requirements](https://www.microsoft.com/en-us/windows/windows-11-specifications) before starting. Legacy BIOS-only and ARM64 systems are outside the tested scope. USB boot reliability, Secure Boot behavior and storage driver compatibility vary. No TPM or Secure Boot bypass is required or recommended.
+
+**Disk identification:** The installer USB, external target and existing OS drive must be distinct devices. Never assume a disk number or drive letter from an example matches your machine.
+
+The [reference lab case study](docs/CASE-STUDY.md) contains the author's actual hardware, original external Linux resize failure, diagnostics and final successful dual-drive boot results.
 
 ## Architecture
 
 ~~~mermaid
 flowchart TD
-    A[UEFI laptop] --> B[Internal NVMe: Kali Linux]
+    A[Compatible x64 UEFI PC] --> B[Internal drive: existing Linux]
     A --> C[External USB SSD: Windows 11]
-    A --> D[16 GB Ventoy USB]
+    A --> D[Ventoy installer USB]
     D --> E[Windows PE CMD]
     E --> F[DiskPart: GPT / EFI / MSR / NTFS]
     F --> G[DISM: Apply Windows image]
     G --> H[BCDBoot: External EFI boot files]
-    H --> I[External UEFI boot: validation pending]
+    H --> I[External Windows UEFI boot]
 ~~~
 
 ## Documentation
@@ -53,11 +60,12 @@ flowchart TD
 | [A–Z deployment guide](docs/DEPLOYMENT.md) | Prerequisites, Linux commands, Ventoy, WinPE, DiskPart, DISM, BCDBoot and first boot |
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Actual errors, suspected causes, fixes and unresolved hardware risks |
 | [Validation checklist](docs/VALIDATION.md) | Verified results, pending tests and acceptance criteria |
+| [Reference lab](docs/CASE-STUDY.md) | Original hardware and observed results |
 | [Evidence guide](screenshots/README.md) | Screenshot naming and redaction requirements |
 
 ## Key commands
 
-These are examples from this specific lab. Read the full guide before using them.
+Read the full guide before using these commands. Disk numbers and WinPE drive letters are examples; substitute your verified values.
 
 Linux disk identification:
 
@@ -72,12 +80,12 @@ Windows PE disk identification:
 ~~~cmd
 diskpart
 list disk
-select disk 1
+select disk N
 detail disk
 list volume
 ~~~
 
-Disk 1 was verified as the external USB SSD in this session. Device numbering may change.
+Replace N with the verified external SSD disk number. Do not execute the placeholder literally.
 
 Windows image deployment (after preparing and verifying the external NTFS and EFI partitions):
 
@@ -96,8 +104,8 @@ bcdboot W:\Windows /s S: /f UEFI
 | External SSD GPT/EFI/MSR/NTFS layout | Created |
 | DISM image application | 100%, operation completed successfully |
 | BCDBoot | Boot files successfully created |
-| External Windows first boot | Not yet verified |
-| Internal Kali independent boot | Not yet verified |
+| External Windows first boot | Verified — successful (author confirmed) |
+| Internal Kali independent boot | Verified — successful (author confirmed) |
 | External SSD reliability | Not established; earlier I/O errors |
 
 ## Skills demonstrated
@@ -114,4 +122,4 @@ Linux storage administration, disk identification, SMART diagnostics, kernel log
 - [Ventoy: installation guide](https://www.ventoy.net/en/doc_start.html)
 - [Ventoy: WIMBOOT mode](https://www.ventoy.net/en/doc_wimboot.html)
 
-This repository documents a personal lab, not a production-ready or officially supported Windows USB deployment. No Windows installation media, private logs or product keys are distributed.
+This repository is a public learning guide supported by a successful personal lab; it is not a production-ready or officially supported Windows USB deployment. No Windows installation media, private logs or product keys are distributed.
