@@ -6,13 +6,13 @@
 
 ## 1. Prerequisites
 
-- UEFI x64 computer and a compatible Windows 11 license.
-- Working internal Linux installation (Kali Linux in the case study).
-- Reliable external SSD and USB connection; a 16 GB or larger installer flash drive.
+- Compatible x64 UEFI PC with USB boot support, TPM 2.0, Secure Boot capability, supported processor, at least 4 GB RAM and suitable graphics. See [official Windows 11 requirements](https://www.microsoft.com/en-us/windows/windows-11-specifications).
+- Existing Linux installation on a separate internal drive (Kali, Debian, Ubuntu, Fedora or another distribution with equivalent tools).
+- Reliable USB SATA or NVMe SSD with enough room for boot partitions and at least 64 GB of Windows storage; 128 GB or more recommended. Use an installer flash drive large enough for the ISO and Ventoy; 16 GB or more recommended.
 - [Official Windows 11 x64 ISO](https://www.microsoft.com/software-download/windows11), [Ventoy for Linux](https://www.ventoy.net/en/download.html).
 - Independent data backup, mains power and time to verify both systems.
 
-The original case used an approximately 8.5 GiB ISO. Its official origin/hash was not independently established, so use an authentic Microsoft image rather than relying on the case filename.
+This workflow is independent of computer brand, storage brand and exact capacity. Legacy BIOS-only and ARM64 systems are outside its scope; Windows 11 USB boot is unofficial and hardware compatibility is not guaranteed. Use an authentic Microsoft ISO and verify its official checksum.
 
 ## 2. Identify devices in Linux
 
@@ -22,101 +22,75 @@ lsblk -o NAME,SIZE,MODEL,TRAN,FSTYPE,LABEL,MOUNTPOINTS
 swapon --show
 ~~~
 
-Example mapping during the final session:
+Record your own device mapping before writing anything:
 
-| Device | Model / size | Purpose |
-|---|---|---|
-| /dev/nvme0n1 | WD PC SN740, 476.9 GiB | Internal Kali; do not modify |
-| /dev/sda | HS-SSD-E100, 476.9 GiB, USB | External Windows target |
-| /dev/sdb | ProductCode, 14.6 GiB, USB | Installer flash drive |
+| Role | How to identify |
+|---|---|
+| Existing OS drive | Disk backing the current root filesystem, EFI and swap; do not modify |
+| External Windows target | USB SSD model, serial (local use only), capacity and partition layout |
+| Installer USB | Separate flash drive with sufficient ISO capacity |
 
-Device letters change after reconnecting. Verify each time. The two SSDs have the same capacity, so size alone cannot establish identity.
+Use lsblk and findmnt to verify the underlying disk, including LVM or encrypted mappings where applicable. Device letters may change after reconnecting. Do not identify a disk by capacity alone.
 
-For read-only partition inspection:
+**Command convention:** Replace placeholders such as /dev/TARGET, /dev/INSTALLER, /dev/INSTALLER_PARTITION and N with your verified whole-disk path, installer disk path, installer partition path and DiskPart disk number respectively. Do not run placeholders literally. Example WinPE letters E:, S: and W: must also be verified or replaced. See the [reference case study](CASE-STUDY.md) for actual lab mappings.
 
-~~~bash
-sudo parted /dev/sda unit s print free
-sudo wipefs -n /dev/sda
-~~~
-
-## 3. Historical storage analysis and failed resize
-
-This is background, not a required step for the final deployment. The original external SSD had MBR extended partition 2, EXT4 logical partition 5 and logical swap partition 6. Only 117.10 GiB of raw free filesystem blocks were initially available. The intended 150 GiB release required cleanup.
+For read-only partition inspection (substitute target path):
 
 ~~~bash
-sudo mkdir -p /mnt/external-linux
-sudo mount -o ro,noload /dev/sda5 /mnt/external-linux
-sudo du -xhd1 /mnt/external-linux
-sudo du -xhd3 /mnt/external-linux/home | sort -hr | head -35
-sudo du -xhd2 /mnt/external-linux/var | sort -hr | head -30
-sudo du -h /mnt/external-linux/var/log/openvpn.log
-df -h /
+sudo parted /dev/TARGET unit s print free
+sudo wipefs -n /dev/TARGET
 ~~~
 
-The largest unnecessary file was an approximately 83 GiB OpenVPN log. Only clear logs when no historical diagnostic or incident evidence is needed; preserve required records first. After the log cleanup, df reported 177 GiB available. Raw filesystem blocks and usable space differ because of filesystem overhead and reserved blocks.
+## 3. Back up and plan the target
 
-The partition was unmounted and checked, and an estimated minimum size of 68,536,754 4 KiB blocks (261.45 GiB) was reported.
+This workflow erases the entire external target SSD. Copy important files to independent storage and verify the backup. If you need to preserve a Linux installation on that same external drive, stop: this is not a same-disk dual-boot guide.
 
-~~~bash
-sudo umount /mnt/external-linux
-sudo sfdisk --dump /dev/sda > ~/external-ssd-partitions.backup
-sudo e2fsck -f /dev/sda5
-sudo resize2fs -P /dev/sda5
-~~~
-
-A partition table dump is not a file backup. The historical command below **failed during block relocation**:
-
-~~~bash
-sudo resize2fs -p /dev/sda5 300G
-~~~
-
-Do not repeat a failed resize on an unreliable disk or reduce partition boundaries afterward. If data matters, stop writing and arrange recovery/cloning before filesystem repair. The original external Kali installation was later abandoned and reformatted by request. No successful 150 GiB shrink was established.
+If you encounter filesystem resize or storage issues, see the [reference case study](CASE-STUDY.md) and [troubleshooting](TROUBLESHOOTING.md). Resizing is not necessary for the final deployment.
 
 ## 4. Diagnose SSD and USB stability
 
 ~~~bash
-sudo apt install smartmontools
-sudo smartctl -a -d sat /dev/sda
+sudo apt install smartmontools  # Debian, Ubuntu, Kali; use your distribution's package manager otherwise
+sudo smartctl --scan-open
+sudo smartctl -a -d sat /dev/TARGET
 sudo dmesg -T | tail -60
 lsusb -t
 ~~~
 
-Observed SMART health PASSED, 30°C, zero reallocated sectors, five historical ATA errors. Kernel logs showed UAS resets, data phase errors, I/O errors and USB descriptor error -71. SMART passing does not rule out an SSD or USB transport fault.
+The -d sat option is suitable for compatible USB-to-SATA bridges; USB NVMe enclosures may require a different device type or may not expose SMART. Consult smartctl --scan-open and the adapter documentation. SMART passing does not rule out an SSD or USB transport fault.
 
 Try a known-good cable, direct USB port and, if necessary, another enclosure. Verify the device before any test.
 
 ~~~bash
-sudo smartctl -t short -d sat /dev/sda
+sudo smartctl -t short -d sat /dev/TARGET
 # After the drive reports the test has completed:
-sudo smartctl -l selftest -d sat /dev/sda
+sudo smartctl -l selftest -d sat /dev/TARGET
 ~~~
 
-The case recorded a successful partial read:
+Optional non-destructive partial read test (verify the target before running):
 
 ~~~bash
-sudo dd if=/dev/sda of=/dev/null bs=4M count=1024 iflag=direct status=progress
+sudo dd if=/dev/TARGET of=/dev/null bs=4M count=1024 iflag=direct status=progress
 ~~~
 
-Result: 4 GiB at about 413 MB/s. This is a read-only partial test, not proof of reliable writes or whole-drive health. A completed SMART self-test and sustained read/write test remain unverified. Do not trust this drive for important work until these tests pass. If errors recur, isolate or replace the failing hardware.
+This reads up to 4 GiB and is not proof of reliable writes or whole-drive health. Complete SMART self-tests where supported and sustained read/write verification on backed-up or disposable storage before relying on the disk. Do not trust this drive for important work until these tests pass. If errors recur, isolate or replace the failing hardware.
 
-## 5. Prepare the 16 GB installer USB
+## 5. Prepare the installer USB
 
-The flash drive originally exposed a 6.3 MiB partition despite having 14.65 GiB physical capacity. The old bootable-media layout was the cause of the misleading visible capacity. Ventoy can replace that layout directly; manually formatting the USB to FAT32 is unnecessary.
-
-Extract the official Linux Ventoy archive (version shown is the case-study version):
+Ventoy replaces the old installer USB partition layout. Manually formatting it first is unnecessary. Download the current compatible Linux Ventoy release and substitute its actual version in the following commands:
 
 ~~~bash
 cd ~/Downloads
-tar -xzf ventoy-1.1.19-linux.tar.gz
-cd ventoy-1.1.19
+tar -xzf ventoy-VERSION-linux.tar.gz
+cd ventoy-VERSION
 lsblk -o NAME,SIZE,MODEL,TRAN,FSTYPE,MOUNTPOINTS
 ~~~
 
-Only if /dev/sdb is the verified 16 GB pen drive, and its partition is mounted, unmount it. Close programs accessing the USB.
+Only if the installer device and its partition have been verified, unmount all mounted installer partitions. Close programs accessing the USB. Substitute the actual paths below.
 
 ~~~bash
-sudo umount /dev/sdb1
-sudo sh Ventoy2Disk.sh -i /dev/sdb
+sudo umount /dev/INSTALLER_PARTITION
+sudo sh Ventoy2Disk.sh -i /dev/INSTALLER
 ~~~
 
 Accept erase prompts for the flash drive only. Expected: exFAT data partition named Ventoy and small FAT EFI partition named VTOYEFI. Never target the internal NVMe or external Windows destination with this command.
@@ -127,14 +101,14 @@ Mount the Ventoy data partition if it is not already mounted elsewhere. Confirm 
 
 ~~~bash
 sudo mkdir -p /mnt/ventoy
-sudo mount /dev/sdb1 /mnt/ventoy
+sudo mount /dev/INSTALLER_PARTITION /mnt/ventoy
 findmnt /mnt/ventoy
 ~~~
 
-Set ISO to the actual official ISO filename in Downloads (the filename below is the historical example).
+Set ISO to the actual official ISO filename in Downloads; replace the example filename.
 
 ~~~bash
-ISO=Windows11_Client_x64_en-gb_26300_9457.iso
+ISO=Windows11_x64.iso
 sudo rsync -ah --info=progress2 "$HOME/Downloads/$ISO" /mnt/ventoy/
 sync
 sha256sum "$HOME/Downloads/$ISO" /mnt/ventoy/"$ISO"
@@ -152,7 +126,7 @@ If busy, close any file manager or terminal using the mount. Inspect lsblk, lose
 ## 7. Boot Windows PE
 
 1. Restart with installer USB and external SSD connected.
-2. Open the UEFI firmware boot menu (F12 was recommended for this Huawei laptop; actual keys vary).
+2. Open the UEFI firmware boot menu (consult your manufacturer's instructions; F12, F9, F11 and Esc are common).
 3. Select the Ventoy USB, then the Windows ISO.
 4. Try normal boot; use WIMBOOT as a fallback if normal mode fails.
 5. At Windows Setup, press Shift + F10 (or Shift + Fn + F10) to open Command Prompt.
@@ -164,12 +138,12 @@ Standard graphical Windows Setup rejected the external USB disk. The following m
 ~~~cmd
 diskpart
 list disk
-select disk 1
+select disk N
 detail disk
 list volume
 ~~~
 
-Observed WinPE mapping: Disk 0 was the internal NVMe, Disk 1 the external HS-SSD-E USB SSD, Disk 2 the 16 GB Ventoy USB. Confirm the target model, USB bus, capacity, partition layout and online/read-only status. If possible, disconnect or disable the internal drive before destructive operations and identify the target again afterward.
+Replace N with the actual external SSD disk number. Confirm the target model, USB bus, capacity, partition layout and online/read-only status. If possible, disconnect or disable the internal drive before destructive operations and identify the target again afterward.
 
 ## 9. Create GPT partitions (destructive)
 
@@ -194,13 +168,13 @@ exit
 |---|---:|---|---|
 | EFI System | 300 MB | FAT32 | S: |
 | Microsoft Reserved | 16 MB | None | None |
-| Windows | Remaining capacity (~476 GiB) | NTFS | W: |
+| Windows | Remaining capacity | NTFS | W: |
 
 This minimal experimental layout does not include a separate Windows Recovery Environment partition. It allocates the entire external SSD to Windows; it is not a dual-boot partition layout on the external drive. Do not format the internal Kali EFI partition.
 
 ## 10. Locate and inspect the Windows image
 
-In the observed session the Windows ISO was E:, the external Windows partition W:, the external EFI partition S:, and Ventoy C:. Confirm your actual letters.
+The examples use E: for the ISO, W: for the external Windows partition and S: for its EFI partition. Confirm your actual letters with DiskPart list volume, and choose unused letters if S: or W: are already assigned.
 
 ~~~cmd
 dir E:\sources\install.*
@@ -262,7 +236,7 @@ dir S:%b%EFI%b%Boot
 bcdedit /store S:%b%EFI%b%Microsoft%b%Boot%b%BCD /enum
 ~~~
 
-## 13. First Windows boot (pending verification)
+## 13. First Windows boot
 
 ~~~cmd
 wpeutil shutdown
@@ -270,11 +244,11 @@ wpeutil shutdown
 
 After complete shutdown, remove the installer pen drive, keep the external SSD connected and select its UEFI boot option. Complete Windows OOBE if successful. Check winver, msinfo32, Disk Management, device drivers and activation; install security updates. Test repeated clean reboots and sustained I/O before relying on the drive. Do not unplug the external SSD while Windows runs.
 
-A successful DISM/BCDBoot operation is not a guarantee of USB boot compatibility.
+The project author confirmed a successful Windows first boot on the reference machine. A successful DISM/BCDBoot operation is not a guarantee of USB boot compatibility on other machines.
 
-## 14. Independently verify internal Kali (pending)
+## 14. Independently verify the existing Linux OS
 
-Fully shut down, disconnect external SSD and installer, then boot the internal NVMe. Check:
+Fully shut down, disconnect external SSD and installer, then boot the existing internal Linux drive. Check:
 
 ~~~bash
 findmnt -no SOURCE /
@@ -283,8 +257,8 @@ df -h /
 sudo efibootmgr -v
 ~~~
 
-Expected root on the case-study machine: /dev/nvme0n1p2. Verify personal files, applications and clean reboots. If boot fails, investigate UEFI selection and GRUB without reinstalling or formatting.
+The root source should match your original Linux installation (recorded in Step 2). The project author confirmed independent internal Kali boot in the reference lab. Verify personal files, applications and clean reboots on your own machine. If boot fails, investigate UEFI selection and GRUB without reinstalling or formatting.
 
 ## 15. Completion criteria
 
-See [Validation checklist](VALIDATION.md). The final project status is image and EFI boot files successfully deployed; Windows first boot, internal Kali verification, and external drive sustained reliability remain pending.
+See [Validation checklist](VALIDATION.md). The reference deployment and both OS boots succeeded (author-confirmed); sustained external drive reliability remains pending. Each reader must validate their own system.
