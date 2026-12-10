@@ -13,7 +13,7 @@ Suggested filenames:
 - 07-dism-troubleshooting.png
 - 08-dism-deployment-success.png
 - 09-bcdboot-success.png
-- 10-windows-first-boot.png (after verification)
-- 11-kali-independent-boot.png (after verification)
+- 10-windows-first-boot.png (author confirmed; photo not yet added)
+- 11-kali-independent-boot.png (author confirmed; photo not yet added)
 
 Remove serial numbers, UUIDs, personal paths, usernames, license keys, account details and private log contents before publication. Do not publish unredacted terminal photos, installation ISOs or commercial installers.
