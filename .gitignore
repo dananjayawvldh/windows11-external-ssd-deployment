@@ -1,0 +1,13 @@
+*.iso
+*.wim
+*.esd
+*.swm
+*.vhd
+*.vhdx
+*.vmdk
+*.img
+*.raw
+*.log
+*.bak
+*.backup
+.env
