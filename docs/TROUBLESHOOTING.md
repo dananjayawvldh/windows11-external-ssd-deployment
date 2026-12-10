@@ -2,7 +2,7 @@
 
 [Back to project](../README.md) · [Deployment guide](DEPLOYMENT.md)
 
-The observed symptoms below are distinguished from suspected causes. Successful command execution is not proof that hardware problems were permanently fixed.
+The observed symptoms below are distinguished from suspected causes. Device paths, drive letters, capacities and error history are from the [reference lab](CASE-STUDY.md), not universal values. Verify your own device mapping before following any command. Successful command execution is not proof that hardware problems were permanently fixed.
 
 | Observed symptom | Diagnosis | Response / outcome |
 |---|---|---|
@@ -69,10 +69,10 @@ If the source is elsewhere, use DiskPart list volume to find the ISO. The expect
 dism /Apply-Image /ImageFile:E:%b%sources%b%install.wim /Name:"Windows 11 Pro" /ApplyDir:W:%b% /CheckIntegrity
 ~~~
 
-Verify W: before writing. The case recorded successful application after correcting the syntax and absolute source path.
+Verify W: before writing. The case recorded successful application after correcting the syntax and absolute source path. Both Windows and the existing Kali installation subsequently booted successfully, as confirmed by the author.
 
 ## Potential future issues (not observed)
 
-If firmware cannot boot Windows, inspect external EFI files and select its UEFI boot option. If Windows reports an inaccessible boot device, investigate USB controller compatibility and storage reliability; the manual USB deployment is unsupported and may not boot. If Kali is missing from the firmware menu, shut down, detach external devices and diagnose its boot entry/GRUB without formatting or reinstalling. Do not run indiscriminate boot repair commands that may target the wrong EFI partition.
+If firmware cannot boot Windows, inspect external EFI files and select its UEFI boot option. If Windows reports an inaccessible boot device, investigate USB controller compatibility and storage reliability; the manual USB deployment is unsupported and may not boot. If the existing Linux OS is missing from the firmware menu, shut down, detach external devices and diagnose its boot entry/GRUB without formatting or reinstalling. Do not run indiscriminate boot repair commands that may target the wrong EFI partition.
 
 See [deployment guide](DEPLOYMENT.md) and [validation checklist](VALIDATION.md).
